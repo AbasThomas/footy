@@ -76,6 +76,12 @@ export function SiteHeader() {
           {user ? (
             <>
               <Link
+                href="/premium"
+                className="rounded-md bg-pitch/15 px-2.5 py-1 text-xs font-semibold text-pitch hover:bg-pitch/25"
+              >
+                Premium
+              </Link>
+              <Link
                 href="/profile"
                 className="text-sm text-zinc-300 hover:text-white"
               >

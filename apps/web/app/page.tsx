@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { MatchCard } from "@/components/match-card";
+import { AdSlot } from "@/components/ad-slot";
 import { isLive } from "@/lib/format";
 
 export default function HomePage() {
@@ -50,6 +51,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <AdSlot placement="home_hero" />
 
       {/* Live now */}
       <section>

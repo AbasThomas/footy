@@ -49,8 +49,10 @@ export const api = {
 
   matchDetails: (id: string) => request<MatchDetails>(`/matches/${id}`),
 
-  matchStreams: (id: string) =>
-    request<StreamingSource[]>(`/streaming/fixtures/${id}/sources`),
+  matchStreams: (id: string, token?: string | null) =>
+    request<StreamingSource[]>(`/streaming/fixtures/${id}/sources`, {
+      headers: authHeaders(token ?? null),
+    }),
 
   standings: (competitionId: string) =>
     request<StandingRow[]>(`/football/competitions/${competitionId}/standings`),
@@ -147,6 +149,40 @@ export const api = {
       method: "POST",
       headers: authHeaders(token),
     }),
+
+  // ── Payments & subscriptions ──────────────────────────────────────
+  paymentsConfig: () =>
+    request<{ paystack: boolean }>("/payments/config"),
+
+  initializePayment: (token: string, plan: "PREMIUM" | "PPV", fixtureRef?: string) =>
+    request<{ authorizationUrl: string; reference: string }>("/payments/initialize", {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ plan, fixtureRef }),
+    }),
+
+  verifyPayment: (token: string, reference: string) =>
+    request<{ status: string; plan?: string }>(`/payments/verify/${reference}`, {
+      headers: authHeaders(token),
+    }),
+
+  mySubscription: (token: string) =>
+    request<{
+      plan: string;
+      status: string;
+      currentPeriodEnd: string;
+    } | null>("/subscriptions/me", { headers: authHeaders(token) }),
+
+  paymentTransactions: (token: string) =>
+    request<
+      { id: string; plan: string; amount: number; currency: string; status: string; createdAt: string }[]
+    >("/payments/transactions", { headers: authHeaders(token) }),
+
+  // ── Ads ───────────────────────────────────────────────────────────
+  ads: (placement: string) =>
+    request<
+      { id: string; name: string; imageUrl?: string | null; targetUrl?: string | null; provider?: string | null }[]
+    >(`/ads?placement=${encodeURIComponent(placement)}`),
 
   recordWatch: (token: string, fixtureId: string) =>
     request(`/users/me/history/${fixtureId}`, {

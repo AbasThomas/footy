@@ -8,14 +8,27 @@ import { useAuth } from "@/lib/auth";
 import { VideoPlayer } from "@/components/video-player";
 import { ChatRoom } from "@/components/chat-room";
 import { FavouriteButton } from "@/components/favourite-button";
+import { AdSlot } from "@/components/ad-slot";
 import { StatusBadge, fixtureKey, isLive, kickoffLabel } from "@/lib/format";
 import type { StreamingSource } from "@/lib/types";
 
 export default function MatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [activeSource, setActiveSource] = useState<StreamingSource | null>(null);
   const [mobileTab, setMobileTab] = useState<"info" | "chat">("info");
+  const [payLoading, setPayLoading] = useState(false);
+
+  const subscription = useQuery({
+    queryKey: ["subscription", user?.id],
+    queryFn: () => api.mySubscription(token!),
+    enabled: !!token,
+    staleTime: 60_000,
+  });
+  const isPremium =
+    subscription.data?.plan === "PREMIUM" &&
+    subscription.data?.status === "ACTIVE" &&
+    new Date(subscription.data.currentPeriodEnd) > new Date();
 
   const detail = useQuery({
     queryKey: ["match", id],
@@ -25,8 +38,8 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
   });
 
   const streams = useQuery({
-    queryKey: ["streams", id],
-    queryFn: () => api.matchStreams(id),
+    queryKey: ["streams", id, user?.id ?? "guest"],
+    queryFn: () => api.matchStreams(id, token),
   });
 
   const sources = useMemo(() => {
@@ -72,6 +85,22 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
 
   const m = detail.data;
   const live = isLive(m.status);
+  const requiredAccess = (m.access ?? "free").toLowerCase();
+  const needsUpgrade = requiredAccess !== "free" && !isPremium;
+
+  const buyPpv = async () => {
+    if (!token) {
+      window.location.href = "/login?next=" + encodeURIComponent(`/matches/${id}`);
+      return;
+    }
+    setPayLoading(true);
+    try {
+      const res = await api.initializePayment(token, "PPV", fixtureKey(m));
+      window.location.href = res.authorizationUrl;
+    } catch {
+      setPayLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -127,6 +156,38 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
           />
         </TeamBadge>
       </div>
+
+      {/* Access gate banner */}
+      {needsUpgrade && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pitch/40 bg-pitch/5 px-5 py-4">
+          <div>
+            <p className="text-sm font-semibold">
+              {requiredAccess === "ppv" ? "Pay-per-view match" : "Premium stream"}
+            </p>
+            <p className="text-xs text-zinc-400">
+              {requiredAccess === "ppv"
+                ? "Unlock this match with a one-time purchase."
+                : "This match is available to Premium subscribers."}
+            </p>
+          </div>
+          {requiredAccess === "ppv" ? (
+            <button
+              onClick={buyPpv}
+              disabled={payLoading}
+              className="rounded-md bg-pitch px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-lime-300 disabled:opacity-50"
+            >
+              {payLoading ? "Redirecting…" : "Buy access"}
+            </button>
+          ) : (
+            <Link
+              href="/premium"
+              className="rounded-md bg-pitch px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-lime-300"
+            >
+              Go Premium
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* Mobile tabs */}
       <div className="flex gap-1 rounded-lg border border-edge bg-surface p-1 lg:hidden">
@@ -213,6 +274,8 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
 
           {/* Stats */}
           <MatchStats stats={m.statistics} homeTeam={m.homeTeam} awayTeam={m.awayTeam} />
+
+          <AdSlot placement="match_page" premium={isPremium} />
         </div>
 
         {/* Chat column */}

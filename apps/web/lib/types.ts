@@ -41,6 +41,7 @@ export interface Fixture {
   awayScore?: number | null;
   minute?: number | null;
   venue?: string | null;
+  access?: string; // free | premium | ppv (DB fixtures)
   streams?: StreamingSource[];
   // DB-shaped relations
   home_team?: Team;
