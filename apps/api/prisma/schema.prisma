@@ -1,0 +1,473 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Auth & users ──────────────────────────────────────────────────────
+
+enum Role {
+  GUEST
+  USER
+  PREMIUM
+  MODERATOR
+  ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  username      String?   @unique
+  passwordHash  String?
+  role          Role      @default(USER)
+  avatarUrl     String?
+  emailVerified Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  profile       UserProfile?
+  subscription  Subscription?
+  payments      Payment[]
+  favourites    UserFavourite[]
+  watchHistory  WatchHistory[]
+  notifications Notification[]
+  chatMessages  ChatMessage[]
+  chatReports   ChatReport[]    @relation("Reporter")
+  chatBans      ChatBan[]
+  devices       Device[]
+}
+
+model UserProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName       String?
+  bio               String?
+  country           String?
+  notificationPrefs Json     @default("{}")
+  createdAt         DateTime @default(now())
+}
+
+model Device {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String
+  keys       Json
+  createdAt  DateTime @default(now())
+}
+
+// ── Monetization ──────────────────────────────────────────────────────
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum Plan {
+  FREE
+  PREMIUM
+  PPV
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               Plan               @default(FREE)
+  status             SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider        String   @default("paystack")
+  providerRef     String?  @unique
+  amount          Int // kobo / smallest currency unit
+  currency        String   @default("NGN")
+  status          String   @default("pending") // pending | success | failed
+  plan            Plan
+  fixtureId       String?
+  fixture         Fixture? @relation(fields: [fixtureId], references: [id], onDelete: SetNull)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+}
+
+// ── Football domain ───────────────────────────────────────────────────
+
+enum FixtureStatus {
+  SCHEDULED
+  LIVE
+  HALFTIME
+  FINISHED
+  POSTPONED
+  CANCELLED
+}
+
+model Country {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String?  @unique
+  flagUrl     String?
+  competitions Competition[]
+}
+
+model Competition {
+  id         String   @id @default(cuid())
+  name       String
+  slug       String   @unique
+  countryId  String?
+  country    Country? @relation(fields: [countryId], references: [id])
+  logoUrl    String?
+  type       String   @default("league") // league | cup | continental
+  season     String?
+  externalIds Json    @default("{}") // { apiFootball: "39", sportmonks: "8", ... }
+  featured   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  teams      Team[]               @relation("CompetitionTeams")
+  fixtures   Fixture[]
+  standings  Standing[]
+  userFavourites UserFavourite[]
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  shortName   String?
+  logoUrl     String?
+  country     String?
+  venue       String?
+  externalIds Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  competitions Competition[] @relation("CompetitionTeams")
+  homeFixtures Fixture[]     @relation("HomeTeam")
+  awayFixtures Fixture[]     @relation("AwayTeam")
+  players     Player[]
+  favourites  UserFavourite[]
+  standings   Standing[]
+}
+
+model Player {
+  id          String   @id @default(cuid())
+  name        String
+  position    String?
+  nationality String?
+  photoUrl    String?
+  teamId      String
+  team        Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  externalIds Json     @default("{}")
+}
+
+model Fixture {
+  id            String         @id @default(cuid())
+  ref           String?        @unique // canonical provider fixture id, e.g. "apif-12345"
+  competitionId String
+  competition   Competition    @relation(fields: [competitionId], references: [id])
+  homeTeamId    String
+  homeTeam      Team           @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeamId    String
+  awayTeam      Team           @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  kickoffAt     DateTime
+  status        FixtureStatus  @default(SCHEDULED)
+  homeScore     Int?
+  awayScore     Int?
+  minute        Int?
+  venue         String?
+  referee       String?
+  externalIds   Json           @default("{}")
+  featured      Boolean        @default(false)
+  access        String         @default("free") // free | premium | ppv
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  events        MatchEvent[]
+  statistics    MatchStatistic[]
+  lineups       Lineup[]
+  streams       StreamingSource[]
+  chatRoom      ChatRoom?
+  watchHistory  WatchHistory[]
+  payments      Payment[]
+
+  @@index([kickoffAt])
+  @@index([status])
+  @@index([competitionId])
+  @@index([ref])
+}
+
+model MatchEvent {
+  id        String   @id @default(cuid())
+  fixtureId String
+  fixture   Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  type      String // goal | card | substitution | var | other
+  minute    Int
+  teamId    String?
+  player    String?
+  detail    String?
+  externalId String?
+  createdAt DateTime @default(now())
+
+  @@index([fixtureId])
+}
+
+model MatchStatistic {
+  id         String  @id @default(cuid())
+  fixtureId  String
+  fixture    Fixture @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  teamId     String
+  period     String  @default("full") // full | first_half | second_half
+  statType   String // possession | shots | shots_on_target | corners | fouls | ...
+  value      String
+
+  @@unique([fixtureId, teamId, period, statType])
+}
+
+model Lineup {
+  id         String   @id @default(cuid())
+  fixtureId  String
+  fixture    Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  teamId     String
+  formation  String?
+  startXi    Json     @default("[]")
+  substitutes Json    @default("[]")
+
+  @@unique([fixtureId, teamId])
+}
+
+model Standing {
+  id            String       @id @default(cuid())
+  competitionId String
+  competition   Competition  @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  teamId        String
+  team          Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  season        String
+  position      Int
+  played        Int          @default(0)
+  won           Int          @default(0)
+  drawn         Int          @default(0)
+  lost          Int          @default(0)
+  goalsFor      Int          @default(0)
+  goalsAgainst  Int          @default(0)
+  goalDifference Int         @default(0)
+  points        Int          @default(0)
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([competitionId, teamId, season])
+}
+
+// ── Streaming ─────────────────────────────────────────────────────────
+
+enum StreamType {
+  HLS
+  DASH
+  EMBED
+  EXTERNAL
+}
+
+enum StreamStatus {
+  ACTIVE
+  DISABLED
+  UNTESTED
+  FAILING
+}
+
+enum StreamAccess {
+  FREE
+  PREMIUM
+  PPV
+}
+
+model StreamingProvider {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  type        String   @default("licensed") // licensed | affiliate | manual
+  apiKeyEnv   String? // name of env var holding the key — never the key itself
+  baseUrl     String?
+  enabled     Boolean  @default(true)
+  priority    Int      @default(100)
+  createdAt   DateTime @default(now())
+
+  sources     StreamingSource[]
+}
+
+model StreamingSource {
+  id           String            @id @default(cuid())
+  fixtureId    String?
+  fixture      Fixture?          @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  providerId   String?
+  provider     StreamingProvider? @relation(fields: [providerId], references: [id])
+  label        String
+  type         StreamType
+  url          String
+  language     String?
+  quality      String?
+  region       String?
+  priority     Int               @default(100)
+  status       StreamStatus      @default(ACTIVE)
+  access       StreamAccess      @default(FREE)
+  attribution  String?
+  expiresAt    DateTime?
+  lastCheckedAt DateTime?
+  failureCount Int               @default(0)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([fixtureId, status])
+}
+
+// ── Football API providers ────────────────────────────────────────────
+
+model FootballApiProvider {
+  id           String   @id @default(cuid())
+  name         String   @unique // apiFootball | sportmonks | footballDataOrg | theSportsDb | espn
+  displayName  String
+  enabled      Boolean  @default(false)
+  priority     Int      @default(100)
+  apiKeyEnv    String? // env var name, never the key value
+  baseUrl      String?
+  rateLimitPerMin Int  @default(30)
+  lastSyncAt   DateTime?
+  lastError    String?
+  createdAt    DateTime @default(now())
+}
+
+model ExternalProviderMapping {
+  id           String   @id @default(cuid())
+  entityType   String // team | competition | fixture | player
+  entityId     String
+  provider     String
+  externalId   String
+  createdAt    DateTime @default(now())
+
+  @@unique([entityType, entityId, provider])
+  @@index([entityType, provider, externalId])
+}
+
+// ── Chat ──────────────────────────────────────────────────────────────
+
+model ChatRoom {
+  id        String   @id @default(cuid())
+  fixtureId String   @unique
+  fixture   Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  locked    Boolean  @default(false)
+  slowModeSeconds Int @default(0)
+  createdAt DateTime @default(now())
+
+  messages  ChatMessage[]
+}
+
+model ChatMessage {
+  id         String    @id @default(cuid())
+  roomId     String
+  room       ChatRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  username   String
+  avatarUrl  String?
+  body       String
+  replyToId  String?
+  replyTo    ChatMessage? @relation("MessageReplies", fields: [replyToId], references: [id])
+  replies    ChatMessage[] @relation("MessageReplies")
+  deleted    Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  @@index([roomId, createdAt])
+}
+
+model ChatReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId, emoji])
+}
+
+model ChatReport {
+  id         String   @id @default(cuid())
+  reporterId String
+  reporter   User     @relation("Reporter", fields: [reporterId], references: [id])
+  messageId  String?
+  roomId     String?
+  reason     String
+  resolved   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model ChatBan {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roomId    String? // null = global ban
+  reason    String?
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+// ── User personalization ──────────────────────────────────────────────
+
+model UserFavourite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId    String?
+  team      Team?    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  competitionId String?
+  competition Competition? @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model WatchHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fixtureId String
+  fixture   Fixture  @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  watchedAt DateTime @default(now())
+
+  @@unique([userId, fixtureId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String // kickoff | goal | fulltime | announcement | ...
+  title     String
+  body      String?
+  data      Json?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+// ── Advertising ───────────────────────────────────────────────────────
+
+model Advertisement {
+  id          String   @id @default(cuid())
+  name        String
+  placement   String // home_hero | match_page | video_preroll | sidebar
+  imageUrl    String?
+  targetUrl   String?
+  provider    String?
+  active      Boolean  @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime @default(now())
+}
