@@ -65,9 +65,16 @@ export class UsersController {
   }
 
   @Post('me/favourites')
-  addFavourite(
+  async addFavourite(
     @Req() req: AuthedRequest,
-    @Body() body: { teamSlug?: string; competitionSlug?: string },
+    @Body()
+    body: {
+      teamSlug?: string;
+      competitionSlug?: string;
+      teamName?: string;
+      teamLogo?: string;
+      teamCountry?: string;
+    },
   ) {
     return this.prisma.$transaction(async (tx) => {
       let teamId: string | undefined;
@@ -75,13 +82,35 @@ export class UsersController {
       if (body.teamSlug) {
         const team = await tx.team.findUnique({ where: { slug: body.teamSlug } });
         teamId = team?.id;
+      } else if (body.teamName) {
+        // Provider teams may not be synced yet — find by name or create a stub.
+        const slug = body.teamName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        const existing = await tx.team.findFirst({
+          where: { OR: [{ slug }, { name: { equals: body.teamName, mode: 'insensitive' } }] },
+        });
+        if (existing) {
+          teamId = existing.id;
+        } else {
+          const created = await tx.team.create({
+            data: {
+              name: body.teamName,
+              slug,
+              logoUrl: body.teamLogo,
+              country: body.teamCountry,
+            },
+          });
+          teamId = created.id;
+        }
       }
       if (body.competitionSlug) {
         const comp = await tx.competition.findUnique({ where: { slug: body.competitionSlug } });
         competitionId = comp?.id;
       }
       if (!teamId && !competitionId) {
-        return { error: 'teamSlug or competitionSlug required' };
+        return { error: 'teamSlug/teamName or competitionSlug required' };
       }
       const existing = await tx.userFavourite.findFirst({
         where: { userId: req.user.userId, teamId, competitionId },
@@ -149,6 +178,14 @@ export class UsersController {
   markRead(@Req() req: AuthedRequest, @Param('id') id: string) {
     return this.prisma.notification.updateMany({
       where: { id, userId: req.user.userId },
+      data: { read: true },
+    });
+  }
+
+  @Post('me/notifications/read-all')
+  markAllRead(@Req() req: AuthedRequest) {
+    return this.prisma.notification.updateMany({
+      where: { userId: req.user.userId, read: false },
       data: { read: true },
     });
   }

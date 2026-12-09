@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 const NAV = [
@@ -14,7 +16,16 @@ const NAV = [
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const { user, clear } = useAuth();
+  const { token, user, clear } = useAuth();
+
+  const unread = useQuery({
+    queryKey: ["notifications", "unread-count", user?.id],
+    queryFn: () => api.notifications(token!, true),
+    enabled: !!token,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const unreadCount = unread.data?.length ?? 0;
 
   return (
     <header className="sticky top-0 z-50 border-b border-edge bg-zinc-950/90 backdrop-blur">
@@ -46,6 +57,22 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
+          {user && (
+            <Link
+              href="/notifications"
+              className="relative rounded-md p-1.5 text-zinc-400 hover:text-white"
+              aria-label="Notifications"
+            >
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
+              </svg>
+              {unreadCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </Link>
+          )}
           {user ? (
             <>
               <Link

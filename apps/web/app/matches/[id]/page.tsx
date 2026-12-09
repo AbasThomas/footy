@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { VideoPlayer } from "@/components/video-player";
 import { ChatRoom } from "@/components/chat-room";
+import { FavouriteButton } from "@/components/favourite-button";
 import { StatusBadge, fixtureKey, isLive, kickoffLabel } from "@/lib/format";
 import type { StreamingSource } from "@/lib/types";
 
@@ -91,7 +92,17 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
 
       {/* Scoreboard */}
       <div className="flex items-center justify-center gap-6 rounded-xl border border-edge bg-surface px-6 py-5">
-        <TeamBadge team={m.homeTeam} />
+        <TeamBadge team={m.homeTeam}>
+          <FavouriteButton
+            compact
+            target={{
+              teamSlug: m.homeTeam?.slug,
+              teamName: m.homeTeam?.name,
+              teamLogo: m.homeTeam?.logoUrl,
+              teamCountry: m.homeTeam?.country,
+            }}
+          />
+        </TeamBadge>
         <div className="text-center">
           {m.homeScore != null && m.awayScore != null ? (
             <div className="text-3xl font-bold tabular-nums">
@@ -104,7 +115,17 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
             <div className="mt-1 text-xs font-semibold text-red-400">{m.minute}&apos;</div>
           )}
         </div>
-        <TeamBadge team={m.awayTeam} />
+        <TeamBadge team={m.awayTeam}>
+          <FavouriteButton
+            compact
+            target={{
+              teamSlug: m.awayTeam?.slug,
+              teamName: m.awayTeam?.name,
+              teamLogo: m.awayTeam?.logoUrl,
+              teamCountry: m.awayTeam?.country,
+            }}
+          />
+        </TeamBadge>
       </div>
 
       {/* Mobile tabs */}
@@ -203,7 +224,13 @@ export default function MatchPage({ params }: { params: Promise<{ id: string }> 
   );
 }
 
-function TeamBadge({ team }: { team?: { name: string; logoUrl?: string; shortName?: string } }) {
+function TeamBadge({
+  team,
+  children,
+}: {
+  team?: { name: string; logoUrl?: string; shortName?: string };
+  children?: React.ReactNode;
+}) {
   if (!team) return <div className="flex-1" />;
   return (
     <div className="flex flex-1 flex-col items-center gap-2">
@@ -216,6 +243,7 @@ function TeamBadge({ team }: { team?: { name: string; logoUrl?: string; shortNam
         </span>
       )}
       <span className="text-center text-sm font-semibold">{team.name}</span>
+      {children}
     </div>
   );
 }

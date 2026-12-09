@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { MatchCard } from "@/components/match-card";
+import { fixtureKey } from "@/lib/format";
 
 export default function SearchPage() {
   const [q, setQ] = useState("");
@@ -14,6 +16,31 @@ export default function SearchPage() {
     queryFn: () => api.search(submitted),
     enabled: submitted.length >= 2,
   });
+
+  // Match discovery: scan a window of fixtures and filter by team/competition name.
+  const fixtures = useQuery({
+    queryKey: ["search-fixtures"],
+    queryFn: async () => {
+      const days = [0, 1, 2].map((o) => {
+        const d = new Date();
+        d.setDate(d.getDate() + o);
+        return d.toISOString().slice(0, 10);
+      });
+      const lists = await Promise.all(days.map((date) => api.fixtures({ date })));
+      return lists.flat();
+    },
+    enabled: submitted.length >= 2,
+    staleTime: 60_000,
+  });
+
+  const matchingFixtures = useMemo(() => {
+    const q = submitted.toLowerCase();
+    if (q.length < 2) return [];
+    return (fixtures.data ?? []).filter((f) => {
+      const hay = `${f.homeTeam?.name ?? ""} ${f.awayTeam?.name ?? ""} ${f.competition?.name ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [fixtures.data, submitted]);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -38,6 +65,17 @@ export default function SearchPage() {
 
       {submitted.length >= 2 && results.isLoading && (
         <p className="text-sm text-zinc-500">Searching…</p>
+      )}
+
+      {matchingFixtures.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-zinc-400">Matches</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {matchingFixtures.slice(0, 6).map((f) => (
+              <MatchCard key={fixtureKey(f)} fixture={f} />
+            ))}
+          </div>
+        </section>
       )}
 
       {results.data && (
@@ -79,9 +117,11 @@ export default function SearchPage() {
             </section>
           )}
 
-          {results.data.teams.length === 0 && results.data.competitions.length === 0 && (
-            <p className="text-sm text-zinc-500">No results for &quot;{submitted}&quot;.</p>
-          )}
+          {results.data.teams.length === 0 &&
+            results.data.competitions.length === 0 &&
+            matchingFixtures.length === 0 && (
+              <p className="text-sm text-zinc-500">No results for &quot;{submitted}&quot;.</p>
+            )}
         </div>
       )}
     </div>

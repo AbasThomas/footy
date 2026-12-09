@@ -108,11 +108,44 @@ export const api = {
   myFavourites: (token: string) =>
     request<unknown[]>("/users/me/favourites", { headers: authHeaders(token) }),
 
-  addFavourite: (token: string, body: { teamSlug?: string; competitionSlug?: string }) =>
+  addFavourite: (
+    token: string,
+    body: {
+      teamSlug?: string;
+      competitionSlug?: string;
+      teamName?: string;
+      teamLogo?: string;
+      teamCountry?: string;
+    },
+  ) =>
     request("/users/me/favourites", {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify(body),
+    }),
+
+  removeFavourite: (token: string, id: string) =>
+    request(`/users/me/favourites/${id}`, {
+      method: "DELETE",
+      headers: authHeaders(token),
+    }),
+
+  notifications: (token: string, unreadOnly = false) =>
+    request<{ id: string; type: string; title: string; body?: string | null; read: boolean; createdAt: string }[]>(
+      `/users/me/notifications${unreadOnly ? "?unread=true" : ""}`,
+      { headers: authHeaders(token) },
+    ),
+
+  markNotificationRead: (token: string, id: string) =>
+    request(`/users/me/notifications/${id}/read`, {
+      method: "POST",
+      headers: authHeaders(token),
+    }),
+
+  markAllNotificationsRead: (token: string) =>
+    request("/users/me/notifications/read-all", {
+      method: "POST",
+      headers: authHeaders(token),
     }),
 
   recordWatch: (token: string, fixtureId: string) =>
