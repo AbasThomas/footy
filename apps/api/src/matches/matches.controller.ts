@@ -6,14 +6,18 @@ import {
   Param,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MatchSyncService } from './match-sync.service';
 import { FootballService } from '../football/football.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.guard';
+import { PaymentsService } from '../payments/payments.service';
+import type { Request } from 'express';
 
 @Controller('matches')
 export class MatchesController {
@@ -21,6 +25,7 @@ export class MatchesController {
     private prisma: PrismaService,
     private sync: MatchSyncService,
     private football: FootballService,
+    private payments: PaymentsService,
   ) {}
 
   private fixtureInclude() {
@@ -112,7 +117,11 @@ export class MatchesController {
   }
 
   @Get(':id')
-  async detail(@Param('id') id: string) {
+  @UseGuards(OptionalJwtAuthGuard)
+  async detail(
+    @Param('id') id: string,
+    @Req() req: Request & { user?: { userId: string; role?: string } },
+  ) {
     // Accepts DB id or canonical provider ref ("apif-12345").
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let fixture: any = null;
@@ -174,7 +183,24 @@ export class MatchesController {
       }
     }
 
-    return { ...fixture, events, statistics };
+    // Filter embedded stream sources by the caller's access tier.
+    const embedded = fixture.streams ?? [];
+    let permittedStreams = embedded;
+    if (embedded.some((s) => s.access !== 'FREE')) {
+      const access = await this.payments.accessSnapshot(
+        req.user?.userId,
+        req.user?.role,
+        fixture.id,
+      );
+      permittedStreams = embedded.filter((s) => {
+        if (access.staff) return true;
+        if (s.access === 'FREE') return true;
+        if (s.access === 'PREMIUM') return access.premium;
+        return access.ppv;
+      });
+    }
+
+    return { ...fixture, streams: permittedStreams, events, statistics };
   }
 
   @Get(':id/streams')

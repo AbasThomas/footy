@@ -35,6 +35,14 @@ export class AuthService {
         passwordHash,
         role: adminEmails.includes(dto.email.toLowerCase()) ? 'ADMIN' : 'USER',
         profile: { create: { displayName: dto.username } },
+        subscription: {
+          create: {
+            plan: 'FREE',
+            status: 'ACTIVE',
+            currentPeriodStart: new Date(),
+            currentPeriodEnd: new Date('2099-01-01T00:00:00Z'),
+          },
+        },
       },
       select: { id: true, email: true, username: true, role: true },
     });

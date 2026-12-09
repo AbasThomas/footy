@@ -9,12 +9,16 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.guard';
+import { PaymentsService } from '../payments/payments.service';
 import { IsIn, IsInt, IsOptional, IsString, IsUrl, Max, Min } from 'class-validator';
 
 class CreateSourceDto {
@@ -32,7 +36,10 @@ class CreateSourceDto {
 
 @Controller('streaming')
 export class StreamingController {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private payments: PaymentsService,
+  ) {}
 
   private async resolveFixtureId(refOrId: string) {
     const fixture = await this.prisma.fixture.findFirst({
@@ -43,18 +50,39 @@ export class StreamingController {
     return fixture.id;
   }
 
-  /** Public: list active sources for a fixture (canonical ref or DB id). */
+  /**
+   * Public: list stream sources a caller may access for a fixture
+   * (canonical ref or DB id). Guests see FREE sources only; PREMIUM/PPV
+   * sources are filtered server-side by subscription/payment.
+   */
   @Get('fixtures/:fixtureId/sources')
-  async sources(@Param('fixtureId') fixtureId: string) {
+  @UseGuards(OptionalJwtAuthGuard)
+  async sources(
+    @Param('fixtureId') fixtureId: string,
+    @Req() req: Request & { user?: { userId: string; role?: string } },
+  ) {
     try {
       const fixture = await this.prisma.fixture.findFirst({
         where: { OR: [{ id: fixtureId }, { ref: fixtureId }] },
         select: { id: true },
       });
       if (!fixture) return [];
-      return await this.prisma.streamingSource.findMany({
+      const sources = await this.prisma.streamingSource.findMany({
         where: { fixtureId: fixture.id, status: 'ACTIVE' },
         orderBy: { priority: 'asc' },
+      });
+      if (sources.every((s) => s.access === 'FREE')) return sources;
+
+      const access = await this.payments.accessSnapshot(
+        req.user?.userId,
+        req.user?.role,
+        fixture.id,
+      );
+      return sources.filter((s) => {
+        if (access.staff) return true;
+        if (s.access === 'FREE') return true;
+        if (s.access === 'PREMIUM') return access.premium;
+        return access.ppv;
       });
     } catch {
       return [];

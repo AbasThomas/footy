@@ -9,6 +9,8 @@ import { MatchesModule } from './matches/matches.module';
 import { StreamingModule } from './streaming/streaming.module';
 import { ChatModule } from './chat/chat.module';
 import { UsersModule } from './users/users.module';
+import { PaymentsModule } from './payments/payments.module';
+import { AdsModule } from './ads/ads.module';
 import { HealthModule } from './health/health.module';
 
 @Module({
@@ -23,6 +25,8 @@ import { HealthModule } from './health/health.module';
     StreamingModule,
     ChatModule,
     UsersModule,
+    PaymentsModule,
+    AdsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

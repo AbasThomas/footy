@@ -6,6 +6,7 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn', 'log'],
+    rawBody: true, // needed for Paystack webhook signature verification
   });
 
   const isProd = process.env.NODE_ENV === 'production';
